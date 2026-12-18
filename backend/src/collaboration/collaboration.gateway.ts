@@ -16,6 +16,7 @@ import { UsersService } from '../users/users.service';
 import {
   ChatMessagePayload,
   CodeChangePayload,
+  CodeExecutedPayload,
   ConnectedUser,
   CursorMovePayload,
 } from './collaboration.types';
@@ -240,6 +241,31 @@ export class CollaborationGateway
     }, 800);
 
     this.saveTimers.set(bufferKey, timer);
+  }
+
+  @SubscribeMessage('code:executed')
+  handleCodeExecuted(
+    @ConnectedSocket() client: AuthedSocket,
+    @MessageBody() payload: CodeExecutedPayload,
+  ) {
+    if (!client.data.userId || client.data.projectId !== payload.projectId) {
+      return;
+    }
+
+    client.to(payload.projectId).emit('code:executed', {
+      fileId: payload.fileId,
+      fileName: payload.fileName,
+      language: payload.language,
+      stdout: payload.stdout,
+      stderr: payload.stderr,
+      exitCode: payload.exitCode,
+      executionTimeMs: payload.executionTimeMs,
+      timedOut: payload.timedOut,
+      truncated: payload.truncated,
+      ranAt: payload.ranAt,
+      ranBy: client.data.username,
+      ranByColor: client.data.color,
+    });
   }
 
   @SubscribeMessage('cursor:move')

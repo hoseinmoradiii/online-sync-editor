@@ -8,8 +8,11 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Loader2,
   MessageSquare,
+  Play,
   Share2,
+  Terminal,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -19,13 +22,16 @@ import { CodeEditor } from '@/components/CodeEditor';
 import { CollaboratorsBar } from '@/components/CollaboratorsBar';
 import { FileTree } from '@/components/FileTree';
 import { LivePreview } from '@/components/LivePreview';
+import { RunOutputPanel } from '@/components/RunOutputPanel';
 import { ShareModal } from '@/components/ShareModal';
 import { useAuth } from '@/context/AuthContext';
 import { api, extractErrorMessage } from '@/lib/api';
+import { isRunnableLanguage, isWebPreviewLanguage } from '@/lib/language';
 import { createCollaborationSocket } from '@/lib/socket';
 import {
   ChatMessage,
   CollaboratorRole,
+  ExecutionResult,
   OnlineUser,
   ProjectDetail,
   ProjectFile,
@@ -49,6 +55,11 @@ export default function LiveProjectPage() {
   const [showShare, setShowShare] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showChat, setShowChat] = useState(false);
+  const [showOutput, setShowOutput] = useState(false);
+  const [isRunning, setIsRunning] = useState(false);
+  const [runResult, setRunResult] = useState<ExecutionResult | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [stdin, setStdin] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
@@ -133,6 +144,12 @@ export default function LiveProjectPage() {
       setSaveStatus('saved');
     });
 
+    socket.on('code:executed', (payload: ExecutionResult) => {
+      setRunError(null);
+      setRunResult(payload);
+      setShowOutput(true);
+    });
+
     socket.on('cursor:updated', (cursor: RemoteCursor) => {
       setRemoteCursors((prev) => ({ ...prev, [cursor.socketId]: cursor }));
     });
@@ -175,6 +192,81 @@ export default function LiveProjectPage() {
   const activeFile = files.find((f) => f.id === activeFileId) ?? files[0] ?? null;
   const isReadOnly = myRole === 'VIEWER';
   const isOwner = project?.ownerId === user?.id;
+
+  const handleRunCode = useCallback(async () => {
+    if (!activeFile || !project || isRunning) return;
+
+    if (isWebPreviewLanguage(activeFile.language)) {
+      setShowPreview(true);
+      return;
+    }
+
+    setShowOutput(true);
+    setRunError(null);
+
+    if (!isRunnableLanguage(activeFile.language)) {
+      setRunResult(null);
+      setRunError(
+        `Cannot execute "${activeFile.name}" (${activeFile.language}). Supported runnable languages: JavaScript, TypeScript, Python, C, C++, and Shell. Use Preview for HTML/CSS.`,
+      );
+      return;
+    }
+
+    setIsRunning(true);
+    try {
+      const siblingFiles = files
+        .filter((f) => f.id !== activeFile.id)
+        .map((f) => ({ path: f.path, content: f.content }));
+
+      const { data } = await api.post<ExecutionResult>('/execution/run', {
+        language: activeFile.language,
+        code: activeFile.content,
+        entryFile: activeFile.path,
+        stdin,
+        files: siblingFiles,
+      });
+
+      const enriched: ExecutionResult = {
+        ...data,
+        fileId: activeFile.id,
+        fileName: activeFile.name,
+        ranBy: user?.username,
+        ranByColor: user?.avatarColor,
+      };
+      setRunResult(enriched);
+
+      socketRef.current?.emit('code:executed', {
+        projectId: project.id,
+        fileId: activeFile.id,
+        fileName: activeFile.name,
+        language: data.language,
+        stdout: data.stdout,
+        stderr: data.stderr,
+        exitCode: data.exitCode,
+        executionTimeMs: data.executionTimeMs,
+        timedOut: data.timedOut,
+        truncated: data.truncated,
+        ranAt: data.ranAt,
+      });
+    } catch (err) {
+      setRunResult(null);
+      setRunError(extractErrorMessage(err, 'Failed to execute code on server'));
+    } finally {
+      setIsRunning(false);
+    }
+  }, [activeFile, project, isRunning, files, stdin, user?.username, user?.avatarColor]);
+
+  // Keyboard shortcut: Ctrl/Cmd + Enter runs the active file
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        handleRunCode();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleRunCode]);
 
   const handleSelectFile = (file: ProjectFile) => {
     setActiveFileId(file.id);
@@ -324,8 +416,31 @@ export default function LiveProjectPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <CollaboratorsBar users={onlineUsers} />
+
+          <button
+            onClick={handleRunCode}
+            disabled={!activeFile || isRunning}
+            className="px-3 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white flex items-center gap-1.5"
+            title="Run active file (Ctrl/Cmd + Enter)"
+          >
+            {isRunning ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Play className="w-3.5 h-3.5 fill-current" />
+            )}
+            Run
+          </button>
+
+          <button
+            onClick={() => setShowOutput((v) => !v)}
+            className="px-2.5 py-1.5 rounded-md text-xs bg-ide-hover hover:bg-slate-700 text-slate-200 border border-ide-border flex items-center gap-1.5"
+            title="Toggle Output panel"
+          >
+            <Terminal className="w-3.5 h-3.5" />
+            Output
+          </button>
 
           <button
             onClick={() => setShowPreview((v) => !v)}
@@ -365,7 +480,7 @@ export default function LiveProjectPage() {
           onDelete={handleDeleteFile}
         />
 
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {activeFile && (
             <div className="h-9 bg-ide-bg border-b border-ide-border px-4 flex items-center justify-between text-xs text-slate-400">
               <span className="font-mono text-slate-200">{activeFile.path}</span>
@@ -387,6 +502,24 @@ export default function LiveProjectPage() {
             <div className="flex-1 flex items-center justify-center text-sm text-slate-500">
               Select or create a file to start coding.
             </div>
+          )}
+
+          {showOutput && (
+            <RunOutputPanel
+              activeFileName={activeFile?.name ?? null}
+              activeLanguage={activeFile?.language ?? null}
+              isRunning={isRunning}
+              result={runResult}
+              error={runError}
+              stdin={stdin}
+              onStdinChange={setStdin}
+              onRun={handleRunCode}
+              onClear={() => {
+                setRunResult(null);
+                setRunError(null);
+              }}
+              onClose={() => setShowOutput(false)}
+            />
           )}
         </div>
 

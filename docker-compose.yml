@@ -60,6 +60,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_in_production_32chars}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      CODE_EXEC_TIMEOUT_MS: ${CODE_EXEC_TIMEOUT_MS:-5000}
+      CODE_EXEC_MAX_OUTPUT: ${CODE_EXEC_MAX_OUTPUT:-65536}
+      CODE_EXEC_MAX_CONCURRENT: ${CODE_EXEC_MAX_CONCURRENT:-4}
     ports:
       - "${BACKEND_PORT:-4000}:4000"
     healthcheck:

@@ -33,3 +33,17 @@ export interface ChatMessagePayload {
   projectId: string;
   message: string;
 }
+
+export interface CodeExecutedPayload {
+  projectId: string;
+  fileId: string;
+  fileName: string;
+  language: string;
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  executionTimeMs: number;
+  timedOut: boolean;
+  truncated?: boolean;
+  ranAt: string;
+}

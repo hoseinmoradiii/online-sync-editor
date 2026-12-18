@@ -93,3 +93,25 @@ export interface ChatMessage {
   message: string;
   sentAt: string;
 }
+
+export interface RuntimeInfo {
+  id: string;
+  label: string;
+  available: boolean;
+  version?: string;
+}
+
+export interface ExecutionResult {
+  fileId?: string;
+  fileName?: string;
+  language: string;
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  executionTimeMs: number;
+  timedOut: boolean;
+  truncated?: boolean;
+  ranAt: string;
+  ranBy?: string;
+  ranByColor?: string;
+}
